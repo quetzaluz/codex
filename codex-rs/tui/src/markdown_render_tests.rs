@@ -1816,7 +1816,7 @@ fn markdown_link_label_carries_hyperlink_annotation() {
         .collect();
 
     assert!(
-        link_destinations.iter().any(|d| *d == destination),
+        link_destinations.contains(&destination),
         "expected a hyperlink to {destination:?} but found: {link_destinations:?}",
     );
 }

@@ -2600,12 +2600,12 @@ fn osc8_destinations_in_buf(buf: &Buffer, area: Rect) -> Vec<String> {
     let mut out = Vec::new();
     for pos in area.positions() {
         let symbol = buf[pos].symbol();
-        if let Some(rest) = symbol.strip_prefix(prefix) {
-            if let Some(url_end) = rest.find(terminator) {
-                let url = &rest[..url_end];
-                if !url.is_empty() && !out.contains(&url.to_string()) {
-                    out.push(url.to_string());
-                }
+        if let Some(rest) = symbol.strip_prefix(prefix)
+            && let Some(url_end) = rest.find(terminator)
+        {
+            let url = &rest[..url_end];
+            if !url.is_empty() && !out.contains(&url.to_string()) {
+                out.push(url.to_string());
             }
         }
     }
@@ -2621,11 +2621,10 @@ fn agent_markdown_cell_renders_osc8_hyperlinks_in_buffer() {
     let destination = "https://github.com/openai/codex/releases/tag/rust-v0.136.0";
     let markdown_source = format!("[Codex release]({destination})\n");
 
-    let cell: Box<dyn HistoryCell> =
-        Box::new(AgentMarkdownCell::new(markdown_source.clone(), &test_cwd()));
+    let cell: Box<dyn HistoryCell> = Box::new(AgentMarkdownCell::new(markdown_source, &test_cwd()));
 
     let width: u16 = 120;
-    let height: u16 = cell.desired_height(width).max(4);
+    let height: u16 = cell.desired_height(width).max(/*other*/ 4);
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
 
@@ -2660,7 +2659,7 @@ fn streaming_agent_tail_cell_renders_osc8_hyperlinks_in_buffer() {
     ));
 
     let width: u16 = 80;
-    let height: u16 = cell.desired_height(width).max(2);
+    let height: u16 = cell.desired_height(width).max(/*other*/ 2);
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     cell.render(area, &mut buf);
