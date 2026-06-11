@@ -1795,3 +1795,91 @@ fn table_key_value_fallback_preserves_rich_values_and_themed_labels() {
             .any(|span| span.style.add_modifier.contains(Modifier::UNDERLINED))
     }));
 }
+
+#[test]
+fn markdown_link_label_carries_hyperlink_annotation() {
+    // [label](https://url) — the label text must have a TerminalHyperlink annotation pointing at
+    // the destination so that `mark_buffer_hyperlinks` can emit OSC 8 sequences in the viewport.
+    let destination = "https://github.com/openai/codex/releases/tag/rust-v0.136.0";
+    let markdown = format!("[Codex release]({destination})");
+    let lines = render_markdown_lines_with_width_and_cwd(
+        &markdown,
+        /*width*/ Some(120),
+        /*cwd*/ None,
+    );
+
+    // At least one HyperlinkLine must carry a hyperlink pointing at the destination.
+    let link_destinations: Vec<&str> = lines
+        .iter()
+        .flat_map(|line| line.hyperlinks.iter())
+        .map(|link| link.destination.as_str())
+        .collect();
+
+    assert!(
+        link_destinations.iter().any(|d| *d == destination),
+        "expected a hyperlink to {destination:?} but found: {link_destinations:?}",
+    );
+}
+
+#[test]
+fn markdown_link_label_text_column_range_matches_label_width() {
+    // The hyperlink column range on the label span should cover exactly the label text.
+    let destination = "https://example.com/path";
+    let label = "click here";
+    let markdown = format!("[{label}]({destination})");
+    let lines = render_markdown_lines_with_width_and_cwd(
+        &markdown,
+        /*width*/ Some(120),
+        /*cwd*/ None,
+    );
+
+    // Collect all hyperlinks for the destination.
+    let label_links: Vec<_> = lines
+        .iter()
+        .flat_map(|line| line.hyperlinks.iter())
+        .filter(|link| link.destination == destination)
+        .collect();
+
+    assert!(
+        !label_links.is_empty(),
+        "expected at least one hyperlink for {destination:?}",
+    );
+    // At least one hyperlink range should be exactly as wide as the label text.
+    let label_width = unicode_width::UnicodeWidthStr::width(label);
+    assert!(
+        label_links.iter().any(|link| link.columns.len() == label_width),
+        "expected a hyperlink range of width {label_width} (label: {label:?}), got: {:?}",
+        label_links.iter().map(|l| l.columns.clone()).collect::<Vec<_>>(),
+    );
+}
+
+#[test]
+fn markdown_link_does_not_create_file_hyperlinks_for_http_links() {
+    // Ensure web links are NOT treated as local file destinations — they must use the
+    // web_destination path, not the local_target_display path.
+    let destination = "https://example.com";
+    let markdown = format!("[link]({destination})");
+    let lines = render_markdown_lines_with_width_and_cwd(
+        &markdown,
+        /*width*/ Some(120),
+        /*cwd*/ None,
+    );
+
+    let destinations: Vec<&str> = lines
+        .iter()
+        .flat_map(|line| line.hyperlinks.iter())
+        .map(|link| link.destination.as_str())
+        .collect();
+
+    // Only http/https destinations must appear — no file:// or bare paths.
+    for dest in &destinations {
+        assert!(
+            dest.starts_with("http://") || dest.starts_with("https://"),
+            "unexpected non-web destination in hyperlinks: {dest:?}",
+        );
+    }
+    assert!(
+        destinations.contains(&destination),
+        "expected {destination:?} in hyperlinks, got: {destinations:?}",
+    );
+}

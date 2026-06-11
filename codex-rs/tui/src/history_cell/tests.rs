@@ -2587,3 +2587,87 @@ fn consolidation_walker_replaces_agent_message_cells() {
         "second cell should be AgentMarkdownCell"
     );
 }
+
+// ── OSC 8 hyperlink rendering ─────────────────────────────────────────────────
+
+/// Collect all OSC 8 destination URLs that appear in any cell of the buffer.
+///
+/// `mark_buffer_hyperlinks` inlines the escape sequence `\x1b]8;;<url>\x07<ch>\x1b]8;;\x07`
+/// into the symbol string of cells it annotates.  This helper extracts the destination portion.
+fn osc8_destinations_in_buf(buf: &Buffer, area: Rect) -> Vec<String> {
+    let prefix = "\x1b]8;;";
+    let terminator = '\x07';
+    let mut out = Vec::new();
+    for pos in area.positions() {
+        let symbol = buf[pos].symbol();
+        if let Some(rest) = symbol.strip_prefix(prefix) {
+            if let Some(url_end) = rest.find(terminator) {
+                let url = &rest[..url_end];
+                if !url.is_empty() && !out.contains(&url.to_string()) {
+                    out.push(url.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn agent_markdown_cell_renders_osc8_hyperlinks_in_buffer() {
+    // Regression test for https://github.com/openai/codex/issues/25934:
+    // markdown web links in the interactive TUI must produce OSC 8 clickable hyperlinks when
+    // `Box<dyn HistoryCell>::render` (and by extension `TranscriptAreaRenderable::render`) is
+    // used to draw the cell into a ratatui Buffer.
+    let destination = "https://github.com/openai/codex/releases/tag/rust-v0.136.0";
+    let markdown_source = format!("[Codex release]({destination})\n");
+
+    let cell: Box<dyn HistoryCell> =
+        Box::new(AgentMarkdownCell::new(markdown_source.clone(), &test_cwd()));
+
+    let width: u16 = 120;
+    let height: u16 = cell.desired_height(width).max(4);
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+
+    // Render via `Renderable for Box<dyn HistoryCell>` — this must call `mark_buffer_hyperlinks`.
+    cell.render(area, &mut buf);
+
+    let destinations = osc8_destinations_in_buf(&buf, area);
+    assert!(
+        destinations.iter().any(|d| d == destination),
+        "expected OSC 8 destination {destination:?} in rendered buffer; found: {destinations:?}\n\
+         (This indicates mark_buffer_hyperlinks is not being called or hyperlinks are dropped \
+         before the render stage.)",
+    );
+}
+
+#[test]
+fn streaming_agent_tail_cell_renders_osc8_hyperlinks_in_buffer() {
+    // Streaming cells (in-flight responses) must also carry hyperlinks so that the active cell
+    // viewport produces clickable links before the stream finalises.
+    let destination = "https://example.com/streaming-link";
+    let mut hyperlink_line = HyperlinkLine::new(ratatui::text::Line::from(destination));
+    hyperlink_line
+        .hyperlinks
+        .push(crate::terminal_hyperlinks::TerminalHyperlink {
+            columns: 0..destination.len(),
+            destination: destination.to_string(),
+        });
+
+    let cell: Box<dyn HistoryCell> = Box::new(StreamingAgentTailCell::new(
+        vec![hyperlink_line],
+        /*is_first_line*/ true,
+    ));
+
+    let width: u16 = 80;
+    let height: u16 = cell.desired_height(width).max(2);
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    cell.render(area, &mut buf);
+
+    let destinations = osc8_destinations_in_buf(&buf, area);
+    assert!(
+        destinations.iter().any(|d| d == destination),
+        "expected OSC 8 destination {destination:?} in streaming-cell buffer; found: {destinations:?}",
+    );
+}
