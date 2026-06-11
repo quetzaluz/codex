@@ -525,6 +525,28 @@ mod tests {
         assert_eq!(line.line.spans[0].content, destination);
     }
 
+    /// A `[label](https://...)` markdown link from an assistant message must reach the terminal
+    /// as a clickable OSC 8 hyperlink wrapping the visible label, not just the rendered "(url)"
+    /// destination text.
+    #[test]
+    fn writes_markdown_link_label_as_osc8_hyperlink() {
+        let destination = "https://github.com/openai/codex/releases/tag/rust-v0.136.0";
+        let source = format!("[Codex release]({destination})");
+        let lines = crate::markdown::render_markdown_agent_with_links_and_cwd(
+            &source, /*width*/ Some(80), /*cwd*/ None,
+        );
+        assert_eq!(lines.len(), 1, "expected a single rendered line: {lines:?}");
+
+        let mut actual = Vec::new();
+        write_history_line(&mut actual, &lines[0], /*wrap_width*/ 80).expect("write history line");
+
+        let output = String::from_utf8(actual).expect("UTF-8 terminal output");
+        assert!(
+            output.contains(&format!("\x1b]8;;{destination}\x07Codex release\x1b]8;;\x07")),
+            "expected the markdown link label wrapped in its own OSC 8 hyperlink, got: {output:?}"
+        );
+    }
+
     #[test]
     fn vt100_blockquote_line_emits_green_fg() {
         // Set up a small off-screen terminal

@@ -2380,6 +2380,46 @@ fn agent_markdown_cell_does_not_split_words_after_inline_markdown() {
     );
 }
 
+/// End-to-end check that a `[label](https://...)` markdown link in a finalized assistant
+/// message reaches the terminal hyperlink layer: `AgentMarkdownCell` (the cell type assistant
+/// responses are consolidated into) must produce a `HyperlinkLine` whose label span carries a
+/// `TerminalHyperlink` pointing at the link target, regardless of the "• "/"  " prefix applied
+/// to history rows.
+#[test]
+fn agent_markdown_cell_markdown_link_label_is_clickable_hyperlink() {
+    use crate::terminal_hyperlinks::TerminalHyperlink;
+    use unicode_width::UnicodeWidthChar;
+
+    fn link_text(line: &HyperlinkLine, link: &TerminalHyperlink) -> String {
+        let mut column = 0usize;
+        let mut out = String::new();
+        for span in &line.line.spans {
+            for ch in span.content.chars() {
+                let width = ch.width().unwrap_or(0);
+                if link.columns.contains(&column) {
+                    out.push(ch);
+                }
+                column += width;
+            }
+        }
+        out
+    }
+
+    let destination = "https://github.com/openai/codex/releases/tag/rust-v0.136.0";
+    let source = format!("[Codex release]({destination})\n");
+    let cell = AgentMarkdownCell::new(source, &test_cwd());
+
+    let lines = cell.display_hyperlink_lines(/*width*/ 80);
+    let label_link = lines
+        .iter()
+        .flat_map(|line| line.hyperlinks.iter().map(move |link| (line, link)))
+        .find(|(line, link)| link_text(line, link) == "Codex release")
+        .map(|(_, link)| link)
+        .unwrap_or_else(|| panic!("expected a hyperlink covering the markdown link label, got: {lines:?}"));
+
+    assert_eq!(label_link.destination, destination);
+}
+
 #[test]
 fn streamed_agent_list_paragraph_preserves_item_indent_when_wrapped() {
     let cell = AgentMessageCell::new(

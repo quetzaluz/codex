@@ -81,6 +81,68 @@ fn table_url_with_tilde_keeps_complete_hyperlink() {
     assert_eq!(destinations, vec![destination; destinations.len()]);
 }
 
+/// `[label](https://...)` markdown links must keep the visible label as the clickable text:
+/// the label span carries a terminal hyperlink pointing at the link target, and `decorate_spans`
+/// wraps that label (and the rendered "(url)" destination) in OSC 8 escape sequences.
+#[test]
+fn markdown_link_label_becomes_terminal_hyperlink() {
+    let destination = "https://github.com/openai/codex/releases/tag/rust-v0.136.0";
+    let source = format!("[Codex release]({destination})");
+    let lines = render_markdown_lines_with_width_and_cwd(
+        &source,
+        /*width*/ Some(80),
+        /*cwd*/ None,
+    );
+
+    assert_eq!(lines.len(), 1, "expected a single rendered line: {lines:?}");
+    let line = &lines[0];
+    let text: String = line
+        .line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(text, format!("Codex release ({destination})"));
+
+    // The visible label keeps its own clickable hyperlink range pointing at the link target,
+    // not just the trailing "(url)" destination text.
+    let label_link = line
+        .hyperlinks
+        .iter()
+        .find(|link| text.get(link.columns.clone()) == Some("Codex release"))
+        .unwrap_or_else(|| panic!("expected label hyperlink in {:?}", line.hyperlinks));
+    assert_eq!(label_link.destination, destination);
+
+    let decorated: String = crate::terminal_hyperlinks::decorate_spans(line)
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(
+        decorated,
+        format!(
+            "\x1b]8;;{destination}\x07Codex release\x1b]8;;\x07 (\x1b]8;;{destination}\x07{destination}\x1b]8;;\x07)"
+        ),
+        "expected the markdown link label to be wrapped in its own OSC 8 hyperlink"
+    );
+}
+
+/// Local file links must not gain web-style OSC 8 hyperlink annotations: only `http`/`https`
+/// destinations are eligible (see `web_destination`), so `file://` and bare relative paths keep
+/// rendering as plain code-styled text with no `TerminalHyperlink` entries.
+#[test]
+fn markdown_local_file_link_is_not_a_terminal_hyperlink() {
+    let lines = render_markdown_lines_with_width_and_cwd(
+        "[see source](./src/main.rs)",
+        /*width*/ Some(80),
+        /*cwd*/ None,
+    );
+
+    assert!(
+        lines.iter().all(|line| line.hyperlinks.is_empty()),
+        "local file links must not produce terminal hyperlinks: {lines:?}"
+    );
+}
+
 #[test]
 fn merged_text_events_preserve_entity_decoding() {
     let source = "https://example.com/a&amp;b~c";
